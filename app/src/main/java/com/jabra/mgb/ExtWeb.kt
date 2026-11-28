@@ -206,7 +206,7 @@ try{window.addEventListener('pagehide',function(){try{B.postMessage(JSON.stringi
                     if (targets.isEmpty()) { answer(proxy, id, null, NO_RECV); return }
                     TabsApi.fanOut(targets, msg, sender, xid, "runtime.onMessageExternal") { r -> answer(proxy, id, r, null) }
                 }
-                if (ExtBackground.has(xid)) ExtBackground.ensure(xid) { go() } else go()
+                if (ExtBackground.has(xid)) ExtBackground.ensureFromPage(xid) { go() } else go() // 0.0.485
             }
             "conn" -> {
                 val c = m.optInt("c")
@@ -233,7 +233,7 @@ try{window.addEventListener('pagehide',function(){try{B.postMessage(JSON.stringi
                     for (q in p.queue) for (t in targets) toExt(t, xid, "port.msg", JSONArray().put(p.id).put(q))
                     p.queue.clear()
                 }
-                if (ExtBackground.has(xid)) ExtBackground.ensure(xid) { go() } else go()
+                if (ExtBackground.has(xid)) ExtBackground.ensureFromPage(xid) { go() } else go() // 0.0.485
             }
             "post" -> {
                 if (!rateOk(proxy, 600)) return

@@ -122,7 +122,7 @@ object ExtBackground {
         ui {
             if (bgs[id] != null || calm()) { ensure(id, cb); return@ui }
             val l = calmWait[id]
-            if (l != null) { if (l.size < 20) l.add(cb); return@ui }
+            if (l != null) { if (l.size < 20) l.add(cb) else { try { cb(false) } catch (e: Exception) { Log.e(TAG, "calm drop", e) } }; return@ui } // 0.0.485: a dropped waiter is answered (false), never left hanging
             calmWait[id] = arrayListOf(cb)
             Diag.keep("I", "extbg", "worker start deferred", Diag.mask(nameOf(id).take(24)))
             waitCalm(id, 0)
@@ -138,6 +138,17 @@ object ExtBackground {
     }
 
     fun running(id: String): Boolean = bgs[id] != null
+
+    /**
+     * 0.0.485: wake caused by a CONTENT SCRIPT or a web page (runtime.sendMessage / connect / externally_connectable). It arrives at document start, i.e. exactly while Chromium
+     * starts the page, so a stopped worker is built only when the browser is calm (max 12 s, then anyway). A running worker answers at once. cb(false) = could not start.
+     */
+    fun ensureFromPage(id: String, cb: (Boolean) -> Unit) {
+        ui {
+            if (bgs[id] == null && !calm()) Diag.keep("I", "extbg", "page message waits for calm", Diag.mask(nameOf(id).take(24)))
+            ensureCalm(id, cb)
+        }
+    }
 
     fun idOf(w: WebView): String? = bgs.values.firstOrNull { it.web === w }?.id
 

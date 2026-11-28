@@ -364,7 +364,7 @@ object ExtApi {
             if (targets.isEmpty()) { c.fail(NO_RECEIVER); return }
             TabsApi.fanOut(targets, msg, TabsApi.senderOf(c.ctx, xid), xid) { r -> c.ok(r) }
         }
-        if (ExtBackground.has(xid)) ExtBackground.ensure(xid) { go() } else go()
+        if (ExtBackground.has(xid)) { if (c.ctx.kind == ChromeBridge.Kind.CONTENT) ExtBackground.ensureFromPage(xid) { go() } else ExtBackground.ensure(xid) { go() } } else go() // 0.0.485: content script = wait for a calm browser
     }
 
     // ---------- action button (S2, 0.0.112): badge, title, popup, enabled, onClicked. The button lives in ExtTray ----------
@@ -770,7 +770,7 @@ object ExtApi {
                 fun go() = portAttach(p, ChromeBridge.contexts().filter {
                     it.kind == ChromeBridge.Kind.EXT && it !== c.ctx && xid in it.ids && TabsApi.listens(it, "runtime.onConnect")
                 })
-                if (ExtBackground.has(xid)) ExtBackground.ensure(xid) { go() } else go()
+                if (ExtBackground.has(xid)) { if (c.ctx.kind == ChromeBridge.Kind.CONTENT) ExtBackground.ensureFromPage(xid) { go() } else ExtBackground.ensure(xid) { go() } } else go() // 0.0.485
             }
         } }
         ChromeBridge.on("ext.port.post") { c -> portUi {

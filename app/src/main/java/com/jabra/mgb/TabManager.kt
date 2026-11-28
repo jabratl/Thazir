@@ -295,6 +295,7 @@ class TabManager(
 
     /** T1: lazy = the page loads only when the tab is first selected (url waits in pending, like a restored tab). */
     fun newTab(url: String?, openerId: Int = 0, select: Boolean = true, priv: Boolean = false, lazy: Boolean = false, social: String? = null): Tab? {
+        ExtBackground.pageTouch() // 0.0.485: tabs.onCreated / onActivated come before the first page start
         if (tabs.size >= MAX_TABS) {
             Util.toast(ctx, "Too many tabs")
             return null
@@ -412,6 +413,7 @@ class TabManager(
 
     fun switchTo(tab: Tab) {
         if (active === tab) return
+        if (!tab.isExt) ExtBackground.pageTouch() // 0.0.485: tabs.onActivated runs before the page starts; the worker must not be built in that gap
         exitFullscreen() // S14
         active?.let { it.lastActive = System.currentTimeMillis(); TabSwitcher.snap(it); if (!keepPlaying(it)) container.removeView(it.web); it.web.animate().cancel(); it.web.alpha = 1f; it.web.scaleX = 1f; it.web.scaleY = 1f; it.web.alpha = if (bgViews.contains(it)) 0.01f else 1f } // S32: thumbnail of the tab we leave (0.0.302: a tab that plays sound stays attached, 1 px)
         active = tab
@@ -1232,6 +1234,7 @@ class TabManager(
         t.pending = null
         t.url = url
         leaveHome(t)
+        ExtBackground.pageTouch() // 0.0.485
         t.web.loadUrl(url)
         listener.onPageInfo(t)
     }
