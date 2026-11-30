@@ -574,27 +574,7 @@ object ContentInjector {
     private val extHandles = java.util.WeakHashMap<WebView, ArrayList<ScriptHandler>>()
     private val privWebs = java.util.WeakHashMap<WebView, Boolean>() // 0.0.432 (S7): private tab WebViews (incognito "not_allowed" skips them)
 
-    /**
-     * 0.0.486: document-start scripts were NOT covered by CrashGuard (0.0.468 / 0.0.475 only stopped evaluateJavascript injections and pop-ups),
-     * so a site that already crashed the WebView (m.facebook.com, 3 native crashes in 3 days, 2 of them AFTER it was marked risky) still got
-     * every extension content script (Website Dark Mode = <all_urls>, document_start), the built-in grabber scripts and the user scripts.
-     * Now each of those scripts starts with a host check against the risky list (read when the script is registered = at WebView creation / refresh;
-     * a crash kills the process, so the next start already knows the host). Empty list = the script is returned unchanged (nothing changes for anybody
-     * without a crash). A script of an extension page (origin appassets.androidplatform.net) never matches a risky web host.
-     */
-    fun riskyGuard(script: String): String {
-        return try {
-            val hosts = CrashGuard.riskyHosts()
-            if (hosts.isEmpty()) return script
-            val arr = JSONArray()
-            for (h in hosts) arr.put(h)
-            "(function(){try{var h=String(location.hostname||'').toLowerCase().replace(/^www\\./,'');var L=" + arr.toString() +
-                ";for(var i=0;i<L.length;i++){if(h===L[i]||h.endsWith('.'+L[i]))return;}}catch(e){}\n" + script + "\n})();"
-        } catch (_: Throwable) { script }
-    }
-
-    private fun addScript(web: WebView, script0: String, origins: Set<String>, keep: ArrayList<ScriptHandler>?) {
-        val script = riskyGuard(script0) // 0.0.486
+    private fun addScript(web: WebView, script: String, origins: Set<String>, keep: ArrayList<ScriptHandler>?) {
         val h = try {
             WebViewCompat.addDocumentStartJavaScript(web, script, origins)
         } catch (ex: Exception) {
@@ -699,9 +679,9 @@ object ContentInjector {
         if (priv) synchronized(extHandles) { privWebs[web] = true } // 0.0.432 (S7)
         try {
             ChromeBridge.install(web, setOf("*"))
-            if (ytScript.isNotEmpty()) try { WebViewCompat.addDocumentStartJavaScript(web, riskyGuard(ytScript), YT_ORIGINS) } catch (ex: Exception) { Log.e(TAG, "yt script failed", ex) }
-            if (ymScript.isNotEmpty()) try { WebViewCompat.addDocumentStartJavaScript(web, riskyGuard(ymScript), YT_ORIGINS) } catch (ex: Exception) { Log.e(TAG, "yt media script failed", ex) } // 0.0.296
-            for (e in entries) WebViewCompat.addDocumentStartJavaScript(web, riskyGuard(e.script), e.origins) // 0.0.486
+            if (ytScript.isNotEmpty()) try { WebViewCompat.addDocumentStartJavaScript(web, ytScript, YT_ORIGINS) } catch (ex: Exception) { Log.e(TAG, "yt script failed", ex) }
+            if (ymScript.isNotEmpty()) try { WebViewCompat.addDocumentStartJavaScript(web, ymScript, YT_ORIGINS) } catch (ex: Exception) { Log.e(TAG, "yt media script failed", ex) } // 0.0.296
+            for (e in entries) WebViewCompat.addDocumentStartJavaScript(web, e.script, e.origins)
             addExtScripts(ctx, web, priv)
         } catch (e: Exception) {
             Log.e(TAG, "attach failed", e)
