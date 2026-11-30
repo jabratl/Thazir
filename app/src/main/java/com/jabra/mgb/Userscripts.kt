@@ -198,7 +198,7 @@ object Userscripts {
     private fun addOne(c: Context, web: WebView, s: Script, into: HashMap<String, ScriptHandler>) {
         if (!s.on) return
         val js = build(c, s) ?: return
-        try { into[s.id] = WebViewCompat.addDocumentStartJavaScript(web, js, setOf("*")) } catch (e: Exception) { Log.e(TAG, "add failed: " + s.name, e) }
+        try { into[s.id] = WebViewCompat.addDocumentStartJavaScript(web, ContentInjector.riskyGuard(js), setOf("*")) } catch (e: Exception) { Log.e(TAG, "add failed: " + s.name, e) } // 0.0.486: riskyGuard
     }
 
     /** Browser tab WebView: call before the first loadUrl (also when a suspended tab gets a new WebView). */
