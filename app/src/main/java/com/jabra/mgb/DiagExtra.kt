@@ -324,6 +324,122 @@ object DiagExtra {
                 n++
             }
         }
+        try { out.addAll(tombstoneExtras(b, top, tid)) } catch (_: Throwable) { out.add("extra tombstone data: not readable") } // 0.0.487
+        return out
+    }
+
+    /**
+     * 0.0.487: more of the same tombstone (AOSP tombstone.proto): registers of the crashing thread, all thread names, open files by kind,
+     * memory map totals (anonymous memory by name = which allocator is big), crash details set by the process (Chromium crash keys) and the
+     * log lines of the crashing process (Chromium writes its own error / FATAL lines there). Each part is optional and read defensively.
+     */
+    private fun tombstoneExtras(b: ByteArray, top: List<Fld>, tid: Long): List<String> {
+        fun str(f: Fld) = String(b, f.s, f.e - f.s, Charsets.UTF_8)
+        val out = ArrayList<String>()
+        val pid = top.firstOrNull { it.num == 5 }?.v ?: -1L
+
+        // threads: names (with counts) + registers of the crashing one
+        val names = LinkedHashMap<String, Int>()
+        var nThreads = 0
+        for (t in top.filter { it.num == 16 }) {
+            val entry = pbFields(b, t.s, t.e)
+            val thr = entry.firstOrNull { it.num == 2 } ?: continue
+            val tf = pbFields(b, thr.s, thr.e)
+            nThreads++
+            val nm = tf.firstOrNull { it.num == 2 }?.let { str(it) } ?: "?"
+            names[nm] = (names[nm] ?: 0) + 1
+            val id = tf.firstOrNull { it.num == 1 }?.v ?: -2L
+            if (id == tid) {
+                val regs = ArrayList<String>()
+                for (r in tf.filter { it.num == 3 }) {
+                    val rf = pbFields(b, r.s, r.e)
+                    val rn = rf.firstOrNull { it.num == 1 }?.let { str(it) } ?: continue
+                    regs.add(rn + "=0x" + java.lang.Long.toHexString(rf.firstOrNull { it.num == 2 }?.v ?: 0L))
+                }
+                for (chunk in regs.chunked(7)) out.add("regs: " + chunk.joinToString(" "))
+                for (n in tf.filter { it.num == 7 }) out.add("backtrace note: " + str(n).take(150))
+            }
+        }
+        if (nThreads > 0) {
+            val parts = names.entries.sortedByDescending { it.value }.take(40).map { it.key + (if (it.value > 1) " x" + it.value else "") }
+            out.add("threads: " + nThreads)
+            for (chunk in parts.chunked(6)) out.add("  " + chunk.joinToString(", "))
+        }
+
+        // open files by kind (a leak of sockets / pipes / shared memory shows here)
+        val fds = top.filter { it.num == 19 }
+        if (fds.isNotEmpty()) {
+            val kinds = HashMap<String, Int>()
+            for (f in fds) {
+                val p = pbFields(b, f.s, f.e).firstOrNull { it.num == 2 }?.let { str(it) } ?: ""
+                val k = when {
+                    p.startsWith("socket:") -> "socket"
+                    p.startsWith("pipe:") -> "pipe"
+                    p.startsWith("anon_inode:") -> p.take(26)
+                    p.contains("memfd") -> "memfd"
+                    p.startsWith("/dev/") -> p.take(22)
+                    p.startsWith("/data/") -> "app file"
+                    p.startsWith("/system/") || p.startsWith("/apex/") || p.startsWith("/vendor/") || p.startsWith("/product/") -> "system file"
+                    p.isEmpty() -> "?"
+                    else -> p.take(18)
+                }
+                kinds[k] = (kinds[k] ?: 0) + 1
+            }
+            out.add("open files: " + fds.size + " (" + kinds.entries.sortedByDescending { it.value }.take(8).joinToString(", ") { it.key + " " + it.value } + ")")
+        }
+
+        // memory map: count, total, anonymous memory by name
+        val maps = top.filter { it.num == 17 }
+        if (maps.isNotEmpty()) {
+            var total = 0L
+            var anon = 0L
+            val byName = HashMap<String, Long>()
+            for (m in maps) {
+                val mf = pbFields(b, m.s, m.e)
+                val a = mf.firstOrNull { it.num == 1 }?.v ?: 0L
+                val z = mf.firstOrNull { it.num == 2 }?.v ?: 0L
+                val nm = mf.firstOrNull { it.num == 7 }?.let { str(it) } ?: ""
+                val size = if (z > a) z - a else 0L
+                total += size
+                if (nm.isEmpty() || nm.startsWith("[anon")) {
+                    anon += size
+                    val key = if (nm.isEmpty()) "[anon]" else nm.take(34)
+                    byName[key] = (byName[key] ?: 0L) + size
+                }
+            }
+            out.add("memory map: " + maps.size + " regions, " + total / 1048576L + " MB mapped, " + anon / 1048576L + " MB anonymous")
+            out.add("  biggest anonymous: " + byName.entries.sortedByDescending { it.value }.take(6).joinToString(", ") { it.key + " " + it.value / 1048576L + " MB" })
+        }
+
+        // crash details the process registered (Chromium crash keys)
+        for (c in top.filter { it.num == 21 }.take(12)) {
+            val cf = pbFields(b, c.s, c.e)
+            val n = cf.firstOrNull { it.num == 1 }?.let { str(it) } ?: continue
+            val d = cf.firstOrNull { it.num == 2 }?.let { str(it) } ?: ""
+            out.add("crash detail: " + n.take(40) + " = " + d.take(120))
+        }
+
+        // log lines of the crashing process (warnings and errors, anything from Chromium / WebView / libc / crash)
+        val logs = ArrayList<String>()
+        for (lb in top.filter { it.num == 18 }) {
+            val lf = pbFields(b, lb.s, lb.e)
+            val bn = lf.firstOrNull { it.num == 1 }?.let { str(it) } ?: ""
+            for (m in lf.filter { it.num == 2 }) {
+                val mf = pbFields(b, m.s, m.e)
+                val lp = mf.firstOrNull { it.num == 2 }?.v ?: -1L
+                val prio = mf.firstOrNull { it.num == 4 }?.v ?: 0L
+                val tag = mf.firstOrNull { it.num == 5 }?.let { str(it) } ?: ""
+                val msg = mf.firstOrNull { it.num == 6 }?.let { str(it) } ?: ""
+                val interesting = prio >= 5L || Regex("chromium|cr_|webview|libc|crash|DEBUG", RegexOption.IGNORE_CASE).containsMatchIn(tag)
+                if ((lp == pid || pid < 0L) && interesting) logs.add("log " + bn + " " + "??VDIWEF".getOrElse(prio.toInt()) { '?' } + "/" + tag.take(24) + ": " + msg.replace('\n', ' ').take(150))
+            }
+        }
+        if (logs.isNotEmpty()) {
+            out.add("log tail of the crashing process (" + logs.size + " lines, last 40):")
+            for (l in logs.takeLast(40)) out.add("  " + l)
+        } else {
+            out.add("log tail: none in this tombstone")
+        }
         return out
     }
 
@@ -358,7 +474,7 @@ object DiagExtra {
             if (txt.isNotEmpty()) lines = txt
         }
         if (lines.isEmpty()) return listOf(head, "  stack could not be read (" + bytes.size + " bytes, format not recognised)")
-        return listOf(head) + lines.take(70).map { "  " + Diag.mask(it.take(200)) }
+        return listOf(head) + lines.take(150).map { "  " + Diag.mask(it.take(200)) } // 0.0.487: 70 -> 150 (extra tombstone data)
     }
 
     @RequiresApi(30)

@@ -225,6 +225,8 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
         }
         onBackPressedDispatcher.addCallback(this, backCb)
 
+        CrashTrace.init(this) // 0.0.487: breadcrumb file of this run (see CrashTrace.kt)
+        CrashTrace.e("act", "onCreate")
         CrashGuard.begin(this) // 0.0.451: native crash loop guard (see CrashGuard.kt)
         CrashReport.showIfNeeded(this) // 0.0.455: report of the last crash BEFORE the tabs load
         if (siteWin) SiteWindow.start(this, tabs, intent, savedInstanceState == null) // 0.0.247 (A7): only this site, no session restore
@@ -825,13 +827,30 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
 
     // ---------- lifecycle ----------
 
+    override fun onTrimMemory(level: Int) { // 0.0.487 (CrashTrace)
+        CrashTrace.e("act", "onTrimMemory level=$level")
+        super.onTrimMemory(level)
+    }
+
+    override fun onLowMemory() { // 0.0.487 (CrashTrace)
+        CrashTrace.e("act", "onLowMemory")
+        super.onLowMemory()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) { // 0.0.487 (CrashTrace)
+        CrashTrace.e("act", "pip=$isInPictureInPictureMode")
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+    }
+
     override fun onUserLeaveHint() { // 0.0.278 (D8): Home while a social video is full screen = small floating window
+        CrashTrace.e("act", "onUserLeaveHint") // 0.0.487
         if (::tabs.isInitialized) SocialPip.enter(this, tabs)
         super.onUserLeaveHint()
     }
 
     override fun onStart() {
         super.onStart()
+        CrashTrace.e("act", "onStart"); CrashTrace.setFg(true) // 0.0.487
         AppLock.onStart(this) // S45: lock again after the chosen delay
         AppLock.privStart(this, tabs.active?.priv == true) // 0.0.331: private tabs lock
         SocialLock.onStart(this, tabs.active) // 0.0.260 (D7)
@@ -843,6 +862,7 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
     }
 
     override fun onStop() {
+        CrashTrace.e("act", "onStop"); CrashTrace.setFg(false) // 0.0.487
         CrashGuard.end(this) // 0.0.451
         VaultStore.onAppStop(this) // V3
         AppLock.onStop(this) // S45
@@ -868,11 +888,13 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { // D1: clipboard can only be read with focus
         super.onWindowFocusChanged(hasFocus)
+        CrashTrace.e("act", "window focus=$hasFocus") // 0.0.487
         if (hasFocus) LinkInbox.fromClipboard(this, tabs)
     }
 
     override fun onResume() {
         super.onResume()
+        CrashTrace.e("act", "onResume") // 0.0.487
         syncPrivateSecure() // 0.0.330
         if (!privSecure) try { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } catch (e: Exception) { } // 0.0.342: pre-Android 13 pause flag off again
         backCb.isEnabled = true
@@ -893,6 +915,7 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
     }
 
     override fun onPause() {
+        CrashTrace.e("act", "onPause") // 0.0.487
         floating.stop() // S11
         val dlKeep = BgKeep.onPause(this, tabs.active?.web) // 0.0.366: a running download keeps the page + a service (wake lock) alive
         if (!dlKeep && !(MediaPrefs.bg(this) && MediaPrefs.audible(this))) tabs.active?.web?.onPause() // 0.0.296: Media > Background play: a playing page is not paused
@@ -955,6 +978,7 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
     // recreate so the XML colours re-resolve. Tabs come back from the saved session.
     /** 0.0.294: edge swipe = page back / forward. The pref check is the first line inside EdgeSwipe.handle, so nothing runs when OFF. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) CrashTrace.touch() // 0.0.487
         if (::tabs.isInitialized && EdgeSwipe.handle(this, tabs, ev) { super.dispatchTouchEvent(it) }) return true
         return super.dispatchTouchEvent(ev)
     }
@@ -973,6 +997,7 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         if (inCfgChange) return // 0.0.413: nested call from AppCompat = stop here
         inCfgChange = true
+        CrashTrace.e("act", "config orientation=" + newConfig.orientation + " night=" + (newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) + " dpi=" + newConfig.densityDpi + " font=" + newConfig.fontScale) // 0.0.487
         try {
             super.onConfigurationChanged(newConfig)
             applyNavArrows(); refreshShield() // A1: narrow / wide rule follows rotation

@@ -184,6 +184,7 @@ class TabManager(
         old.stopLoading()
         ChromeBridge.unbind(old)
         old.webChromeClient = null
+        CrashTrace.e("tab", "suspend: destroy WebView of t" + t.id + " idle=" + ((System.currentTimeMillis() - t.lastActive) / 1000L) + "s " + td(t)) // 0.0.487
         old.destroy()
         t.web = fresh
         ChromeBridge.bindTab(fresh, t.id)
@@ -223,7 +224,19 @@ class TabManager(
             " desktop=" + (if (tab.desktop) "on" else "off") + " exts=" + ExtRegistry.all().count() + " bgWorkers=" + ExtBackground.count() + " freeRam=" + (mi.availMem / 1048576L) + "MB" + (if (mi.lowMemory) " LOW" else "")
     } catch (_: Throwable) { "" }
 
+    /** 0.0.487 (CrashTrace): address of a tab for the trace, never the address of a private tab. */
+    private fun td(t: Tab): String = if (t.priv) "(private)" else CrashTrace.u(t.url)
+
+    /** 0.0.487 (CrashTrace): one line of tab state, written to the trace every 15 s while the app is in front. */
+    private fun traceInfo(): String = try {
+        val a = active
+        "tabs=" + tabs.size + " live=" + tabs.count { !it.suspended } + " popups=" + tabs.count { it.popup } + " act=t" + (a?.id ?: 0) +
+            " host=" + (if (a == null) "-" else if (a.priv) "(private)" else Util.host(a.url).ifEmpty { "-" }) + " prof=" + (if (a == null) "-" else CrashTrace.profileOf(a.web)) +
+            " load=" + (if (a?.loading == true) 1 else 0) + " fs=" + (if (customView != null) 1 else 0)
+    } catch (_: Throwable) { "" }
+
     private fun freeDead(dead: WebView) {
+        CrashTrace.e("tab", "freeDead (render process gone or tab replaced)")
         try { (dead.parent as? ViewGroup)?.removeView(dead) } catch (_: Throwable) { }
         try { dead.stopLoading() } catch (_: Throwable) { }
         try { ChromeBridge.unbind(dead) } catch (_: Throwable) { }
@@ -296,6 +309,8 @@ class TabManager(
     /** T1: lazy = the page loads only when the tab is first selected (url waits in pending, like a restored tab). */
     fun newTab(url: String?, openerId: Int = 0, select: Boolean = true, priv: Boolean = false, lazy: Boolean = false, social: String? = null): Tab? {
         ExtBackground.pageTouch() // 0.0.485: tabs.onCreated / onActivated come before the first page start
+        CrashTrace.tabInfo = { traceInfo() } // 0.0.487
+        CrashTrace.e("tab", "newTab priv=$priv social=" + (social ?: "-") + " lazy=$lazy select=$select tabs=" + tabs.size + " " + (if (priv) "(private)" else CrashTrace.u(url)))
         if (tabs.size >= MAX_TABS) {
             Util.toast(ctx, "Too many tabs")
             return null
@@ -413,6 +428,7 @@ class TabManager(
 
     fun switchTo(tab: Tab) {
         if (active === tab) return
+        CrashTrace.e("tab", "switch to t" + tab.id + " " + td(tab) + (if (tab.suspended) " (suspended)" else "")) // 0.0.487
         if (!tab.isExt) ExtBackground.pageTouch() // 0.0.485: tabs.onActivated runs before the page starts; the worker must not be built in that gap
         exitFullscreen() // S14
         active?.let { it.lastActive = System.currentTimeMillis(); TabSwitcher.snap(it); if (!keepPlaying(it)) container.removeView(it.web); it.web.animate().cancel(); it.web.alpha = 1f; it.web.scaleX = 1f; it.web.scaleY = 1f; it.web.alpha = if (bgViews.contains(it)) 0.01f else 1f } // S32: thumbnail of the tab we leave (0.0.302: a tab that plays sound stays attached, 1 px)
@@ -476,6 +492,7 @@ class TabManager(
         // 0.0.468: a pop-up WebView is torn down gently: our own client is replaced (no app code runs from the dying page), the page is emptied
         // and the destroy waits a moment, so Chromium is not still starting the window when the WebView goes away.
         if (tab.popup) { try { tab.web.webViewClient = WebViewClient(); tab.web.loadUrl("about:blank") } catch (_: Throwable) { } }
+        CrashTrace.e("tab", "close t" + tab.id + (if (tab.popup) " popup" else "") + " " + td(tab)) // 0.0.487
         container.postDelayed({
             tab.web.destroy()
             if (tab.priv && tabs.none { it.priv }) purgePrivate() // S26: last private tab closed = wipe its data
@@ -678,6 +695,9 @@ class TabManager(
                 Util.toast(ctx, "Download failed to start")
             }
         }
+        val profName = if (priv) "private" else (social ?: "default") // 0.0.487
+        CrashTrace.setProfile(w, profName)
+        CrashTrace.e("wv", "WebView created profile=$profName live=" + tabs.count { !it.suspended })
         return w
     }
 
@@ -735,6 +755,7 @@ class TabManager(
         // S6: extension pages (https://appassets.androidplatform.net/ext/...) are served from assets
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
             val r = request ?: return null
+            if (!tab.priv) CrashTrace.net(r.url.host, r.isForMainFrame) // 0.0.487
             if (tab.savedPage) return null // T3
             if (!r.url.toString().startsWith(ContentInjector.EXT_ORIGIN)) {
                 // S8: extension page -> network goes through the engine proxy (CORS + header rules); web page -> sniff
@@ -757,6 +778,7 @@ class TabManager(
         }
 
         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+            if (request?.isForMainFrame == true) CrashTrace.e("page", "error t" + tab.id + " code=" + error?.errorCode + " " + td(tab)) // 0.0.487
             super.onReceivedError(view, request, error)
             val r = request ?: return
             if (r.isForMainFrame) ExtApi3.failed(tab, r.url.toString(), error?.description?.toString() ?: "net::ERR_FAILED") // 0.0.431 (S6): webNavigation onErrorOccurred
@@ -796,6 +818,7 @@ class TabManager(
         }
 
         override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean { // S83: same result as the default (false), only logged
+            CrashTrace.e("render", "gone t" + tab.id + " didCrash=" + detail?.didCrash() + " " + td(tab)) // 0.0.487
             Diag.e("tab", if (detail?.didCrash() == true) "tab crashed (render process)" else "tab killed by the system (low memory?)", if (tab.priv) "(private tab)" else tab.url)
             if (!tab.priv && !tab.isExt) { // 0.0.471: 2 real render crashes of one site in 24 h = that site becomes "risky" (CrashGuard)
                 val n = CrashGuard.rendererCrash(Util.host(tab.url), detail?.didCrash() == true)
@@ -822,6 +845,7 @@ class TabManager(
             if (view != null && !view.canGoForward() && url != tab.url) tab.homeFwd = false // 0.0.130: a new page cuts the Home entry ahead
             tab.url = url ?: tab.url
             tab.progress = 0
+            CrashTrace.e("page", "start t" + tab.id + " " + td(tab) + (if (tab.popup) " popup" else "")) // 0.0.487
             if (!tab.priv && !tab.isExt && url != null && url.startsWith("http")) { Diag.keep("I", "page", "start", Util.host(url)); CrashGuard.note(Util.host(url), crashState(tab)) } // 0.0.468: CrashGuard remembers the host (disk) so a native crash marks it risky
             // // 0.0.465: breadcrumb (host only, never in a private tab) so a native crash report shows the last site
             if (tab.home) { // S13
@@ -857,6 +881,7 @@ class TabManager(
             tab.url = url ?: tab.url
             val risky = !tab.isExt && !tab.priv && CrashGuard.isRisky(Util.host(tab.url)) // 0.0.475: crash-risky site = no optional page scripts (password fill and the ad blocker flags stay)
             tab.progress = 100
+            CrashTrace.e("page", "finish t" + tab.id + " " + td(tab)) // 0.0.487
             tab.popup = false // 0.0.106: the pop-up passed the check
             if (!tab.isExt && !tab.savedPage && !risky && view != null) later(tab, view) { WebNotify.inject(it) } // 0.0.284 (0.0.475: next turn, not on risky sites)
             if (tab.isExt) ExtDark.onLoaded(ctx, view, url ?: tab.url) // 0.0.424: extension on Always dark
@@ -897,6 +922,7 @@ class TabManager(
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             tab.progress = newProgress
             val risky = tab.isExt.not() && !tab.priv && CrashGuard.isRisky(Util.host(tab.url)) // 0.0.468: a site that crashed the WebView before: no JS injection while it loads
+            CrashTrace.every("pg" + tab.id, 3000L, "page", "progress t" + tab.id + " " + newProgress + " risky=" + risky + " " + td(tab)) // 0.0.487
             if (!tab.isExt && !risky && newProgress in 35..99) CosmeticFilter.inject(ctx, view, tab.url) // S42: early, so the banner does not flash
             if (!tab.isExt && !risky && newProgress in 35..99) SocialMode.inject(ctx, view, tab.url, tab.desktop) // 0.0.224: early viewport for the chat
             listener.onPageInfo(tab)
@@ -919,6 +945,7 @@ class TabManager(
         override fun onCreateWindow(
             view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?
         ): Boolean {
+            CrashTrace.e("win", "createWindow from t" + tab.id + " gesture=" + isUserGesture + " dialog=" + isDialog + " " + td(tab)) // 0.0.487
             if (!isUserGesture || resultMsg == null) return false
             if (active != null && active !== tab && !tab.isExt) { Diag.keep("I", "popup", "refused (background tab)", if (tab.priv) "(private tab)" else Util.host(tab.url)); return false } // 0.0.479 (ad hardening): a tab you are not looking at never opens windows
             // 0.0.468: pop-up spam (pop-under ads) made the app create and destroy a whole WebView (profile, 10+ scripts, 4 JS bridges) again and again
@@ -951,11 +978,12 @@ class TabManager(
 
         // S14: fullscreen video
         override fun onShowCustomView(view: android.view.View?, callback: CustomViewCallback?) {
+            CrashTrace.e("fs", "show video fullscreen t" + tab.id + " " + td(tab)) // 0.0.487
             if (view == null) { callback?.onCustomViewHidden(); return }
             showFullscreen(view, callback)
         }
 
-        override fun onHideCustomView() { exitFullscreen() }
+        override fun onHideCustomView() { CrashTrace.e("fs", "hide video fullscreen t" + tab.id); exitFullscreen() } // 0.0.487
 
         // S14: <input type=file>
         override fun onShowFileChooser(
@@ -964,6 +992,7 @@ class TabManager(
 
         // S14: camera / microphone / location (asks the user first)
         override fun onPermissionRequest(request: PermissionRequest?) {
+            CrashTrace.e("perm", "request t" + tab.id + " " + request?.resources?.joinToString(",") + " " + (if (tab.priv) "(private)" else request?.origin?.host)) // 0.0.487
             if (request == null) return
             BrowserExtras.webPermission(request, tab.priv)
         }
