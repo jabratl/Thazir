@@ -11,14 +11,14 @@
     if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/i.test(location.hostname)) return;
     var D = Document.prototype;
     var oh = Object.getOwnPropertyDescriptor(D, 'hidden'), ov = Object.getOwnPropertyDescriptor(D, 'visibilityState');
-    var hold = false, lastPlay = null;
+    var hold = false, lastPlay = null, userPaused = false;
     function realHidden() { try { return oh && oh.get ? !!oh.get.call(document) : false; } catch (e) { return false; } }
     function def(k, g) { try { Object.defineProperty(document, k, { configurable: true, get: g }); } catch (e) { } }
     def('hidden', function () { return hold ? false : realHidden(); });
     def('visibilityState', function () { return hold ? 'visible' : (ov && ov.get ? ov.get.call(document) : 'visible'); });
     document.addEventListener('playing', function (e) {
       var m = e.target;
-      if (m && m.tagName && /^(VIDEO|AUDIO)$/.test(m.tagName)) lastPlay = m;
+      if (m && m.tagName && /^(VIDEO|AUDIO)$/.test(m.tagName)) { lastPlay = m; userPaused = false; }
     }, true);
     function playing() { var m = lastPlay; return !!(m && m.isConnected && !m.paused && !m.ended); }
     function onVis(e) {
@@ -32,7 +32,7 @@
     window.addEventListener('webkitvisibilitychange', onVis, true);
     function keep() {
       try {
-        if (!hold) return;
+        if (!hold || userPaused) return;
         var m = lastPlay; if (!m || m.ended || !m.paused || !m.isConnected) return;
         var p = m.play(); if (p && p.catch) p.catch(function () { });
       } catch (e) { }
@@ -42,5 +42,28 @@
     }, true);
     setInterval(keep, 2000);
     window.__mgbHold0 = function () { hold = false; }; // the app: back in front, or headphones unplugged = stop holding
+    // 0.0.489: tell the app when sound plays (window.MGBMEDIA, added by the app to every tab), and take Play / Pause from the notification / lock screen buttons
+    function anyPlaying() {
+      try {
+        var l = document.querySelectorAll('video,audio');
+        for (var i = 0; i < l.length; i++) { var m = l[i]; if (!m.paused && !m.ended && m.readyState > 2) return true; }
+      } catch (e) { }
+      return false;
+    }
+    function report(p) { try { if (window.MGBMEDIA) window.MGBMEDIA.state(!!p, document.title || ''); } catch (e) { } }
+    ['playing', 'pause', 'ended'].forEach(function (n) {
+      document.addEventListener(n, function () { setTimeout(function () { report(anyPlaying()); }, 50); }, true);
+    });
+    setInterval(function () { if (anyPlaying()) report(true); }, 5000);
+    window.__mgbCtl = function (c) {
+      try {
+        var m = lastPlay;
+        if (!m || !m.isConnected) { var l = document.querySelectorAll('video,audio'); m = l.length ? l[0] : null; }
+        if (!m) return;
+        if (c === 'toggle') c = m.paused ? 'play' : 'pause';
+        if (c === 'pause') { userPaused = true; m.pause(); }
+        else if (c === 'play') { userPaused = false; var p = m.play(); if (p && p.catch) p.catch(function () { }); }
+      } catch (e) { }
+    };
   } catch (e) { }
 })();

@@ -318,9 +318,12 @@ object CrashTrace {
         val all = ArrayList<String>()
         for (s in sessions(ctx).reversed()) all.addAll(s.lines.filter { tagOf(it) == "media" })
         try { file?.let { f -> all.addAll(f.readLines().filter { !it.startsWith("#") && tagOf(it) == "media" }) } } catch (_: Throwable) { }
-        if (all.isEmpty()) return DiagReport.Section("bgplay", "Browser", "Background play log", DiagReport.INFO,
-            listOf("No event yet. Play a video, press Home or turn the screen off, wait 20 s, come back and send a new report."))
         val L = ArrayList<String>()
+        L.addAll(MediaPrefs.statusLines(ctx))
+        if (all.isEmpty()) {
+            L.add("No event yet. Play a video, press Home or turn the screen off, wait 20 s, come back and send a new report.")
+            return DiagReport.Section("bgplay", "Browser", "Background play log", DiagReport.INFO, L)
+        }
         L.add("Last " + 40.coerceAtMost(all.size) + " events, oldest first (onPause audible=false = Android said no sound at that moment, so no service starts):")
         for (l in all.takeLast(40)) L.add("  " + Diag.mask(l.take(210)))
         return DiagReport.Section("bgplay", "Browser", "Background play log", DiagReport.INFO, L)

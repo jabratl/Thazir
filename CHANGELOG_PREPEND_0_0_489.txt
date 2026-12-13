@@ -1,0 +1,13 @@
+0.0.489 (Background play: several layers, each with a fallback, so one failing part does not stop the sound)
+- Base = 0.0.488. Changed: MediaPrefs.kt (rewritten tail), WebAudioService.kt (rewritten), MainActivity.kt, TabManager.kt (1 line), CrashTrace.kt (status lines), assets/shim/bg-media.js, assets/shim/yt-media.js, app/build.gradle.kts. No new permission (FOREGROUND_SERVICE_MEDIA_PLAYBACK, WAKE_LOCK, POST_NOTIFICATIONS were already declared).
+- LAYERS (screen off / Home with sound playing):
+  1. Page shim (bg-media.js all sites, yt-media.js YouTube): page never sees "hidden", a pause is undone. Pause / Play from the buttons is respected (userPaused).
+  2. "Is something playing?" = Android isMusicActive OR the page says so (window.MGBMEDIA.state(playing, title) on play / pause / end and every 5 s; valid 15 s). New JS bridge MGBMEDIA in every tab (private tab: no title).
+  3. Start fallback: if nothing is detected at onPause, MediaPrefs looks again after 0.6 s and 1.8 s and starts the service then (may be refused by Android 12+: the log says so).
+  4. Foreground service (mediaPlayback) as before; the page is told it is away at onPause (before hidden), the WebView keeps running, and its RENDERER stays "important" while hidden (setRendererPriorityPolicy IMPORTANT, waivedWhenNotVisible=false; the old value is restored when the app is in front). A hidden renderer can be throttled / killed even with a foreground service.
+  5. MediaSession + media-style notification with Pause / Play and Stop, lock screen controls (fallback: the old simple notification with Stop if MediaSession / media style fails). Buttons call window.__mgbCtl in the page in front. Pause with the button keeps the service 10 min so Play still works; otherwise silent for 2 checks (12 s) = stop.
+  6. CPU wake lock (4 h max) + Wi-Fi lock (each in its own try; a failure is logged, the rest goes on).
+- Report center "Background play log": switch state, Android sound now, page says playing (age), battery exempt, notifications allowed, then the events (onPause audible values, service requested / FAILED, renderer kept, service foreground ok / failed, buttons, stop reason).
+- NOT done on purpose: continue in the built-in player (PlayerService) when WebView sound cannot be kept (DRM / YouTube streams cannot be extracted reliably). Possible later as a notification button for plain media files.
+- NOT tested: Gradle build (CI), device. Written without a Kotlin compiler: bracket balance and JS syntax checked. Look first at the lines marked 0.0.489.
+- Rollback: restore the 7 files from 0.0.488.

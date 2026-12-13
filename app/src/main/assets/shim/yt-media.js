@@ -18,11 +18,11 @@
     });
 
     // 0.0.302: while Thazir is away (Home / other app / screen off) nobody can tap the page, so a pause is the system's or the page's: play again.
-    var lastPlay = null;
-    document.addEventListener('playing', function (e) { var m = e.target; if (m && m.tagName && /^(VIDEO|AUDIO)$/.test(m.tagName)) lastPlay = m; }, true);
+    var lastPlay = null, userPaused = false;
+    document.addEventListener('playing', function (e) { var m = e.target; if (m && m.tagName && /^(VIDEO|AUDIO)$/.test(m.tagName)) { lastPlay = m; userPaused = false; } }, true);
     function keep() {
       try {
-        var c = cfg(); if (!c.bg || !c.away) return;
+        var c = cfg(); if (!c.bg || !c.away || userPaused) return;
         var m = lastPlay; if (!m || m.ended || !m.paused || !m.isConnected) return;
         var p = m.play(); if (p && p.catch) p.catch(function () { });
       } catch (e) { }
@@ -32,6 +32,30 @@
       try { var c = cfg(); if (c.bg && c.away && e.target === lastPlay && !e.target.ended) { setTimeout(keep, 50); setTimeout(keep, 600); } } catch (x) { }
     }, true);
     setInterval(keep, 2000);
+
+    // 0.0.489: tell the app when sound plays (window.MGBMEDIA) and take Play / Pause from the notification / lock screen buttons
+    function anyPlaying() {
+      try {
+        var l = document.querySelectorAll('video,audio');
+        for (var i = 0; i < l.length; i++) { var m = l[i]; if (!m.paused && !m.ended && m.readyState > 2) return true; }
+      } catch (e) { }
+      return false;
+    }
+    function report(p) { try { if (window.MGBMEDIA) window.MGBMEDIA.state(!!p, document.title || ''); } catch (e) { } }
+    ['playing', 'pause', 'ended'].forEach(function (n) {
+      document.addEventListener(n, function () { setTimeout(function () { report(anyPlaying()); }, 50); }, true);
+    });
+    setInterval(function () { if (anyPlaying()) report(true); }, 5000);
+    window.__mgbCtl = function (c) {
+      try {
+        var m = lastPlay;
+        if (!m || !m.isConnected) { var l = document.querySelectorAll('video,audio'); m = l.length ? l[0] : null; }
+        if (!m) return;
+        if (c === 'toggle') c = m.paused ? 'play' : 'pause';
+        if (c === 'pause') { userPaused = true; m.pause(); }
+        else if (c === 'play') { userPaused = false; var p = m.play(); if (p && p.catch) p.catch(function () { }); }
+      } catch (e) { }
+    };
 
     var REC = '.ytp-endscreen-content,.ytp-ce-element,.ytp-ce-covering-overlay,.ytp-suggestion-set,.ytp-videowall-still,.ytp-autonav-endscreen-countdown-overlay,' +
       'ytd-watch-next-secondary-results-renderer,#related,ytm-watch-next-secondary-results-renderer,.related-chips-slot-wrapper,ytm-autonav-toggle-button-renderer,ytd-compact-autoplay-renderer{display:none!important}' +

@@ -681,6 +681,7 @@ class TabManager(
         Userscripts.attach(ctx, w, priv) // T7: userscripts (before first load; also for a WebView made again after suspend)
         if (!priv || PwScreen.privFill(ctx)) w.addJavascriptInterface(PasswordStore.Bridge(this), "MGBPW") // S30: save-login hook (before first load)
         if (!priv) w.addJavascriptInterface(WebVideo.Bridge(this), "MGBVID") // S45: in-page video button
+        w.addJavascriptInterface(MediaPrefs.Bridge(priv), "MGBMEDIA") // 0.0.489: the page tells the app when it plays / pauses (Background play)
         w.addJavascriptInterface(SocialApp.Bridge(this, w), "MGBSOC") // 0.0.305: share sheet / keep screen on / haptic tick (social pages only call it)
         if (!priv) w.addJavascriptInterface(WebNotify.Bridge(this, w), "MGBNOT") // 0.0.284: website notifications
         // S14: plain download links (and blob:/data: links) in a tab go to the native downloader

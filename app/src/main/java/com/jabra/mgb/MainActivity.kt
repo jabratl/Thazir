@@ -226,6 +226,9 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
         onBackPressedDispatcher.addCallback(this, backCb)
 
         CrashTrace.init(this) // 0.0.487: breadcrumb file of this run (see CrashTrace.kt)
+        // 0.0.489: Background play: notification / lock screen buttons act on the page in front; the service can ask for the WebView in front
+        MediaPrefs.controller = { cmd -> runOnUiThread { try { if (::tabs.isInitialized) tabs.active?.web?.evaluateJavascript("try{window.__mgbCtl&&window.__mgbCtl('" + cmd + "')}catch(e){}", null) } catch (_: Exception) { } } }
+        MediaPrefs.activeWeb = { if (::tabs.isInitialized) tabs.active?.web else null }
         CrashTrace.e("act", "onCreate")
         CrashGuard.begin(this) // 0.0.451: native crash loop guard (see CrashGuard.kt)
         CrashReport.showIfNeeded(this) // 0.0.455: report of the last crash BEFORE the tabs load
@@ -918,7 +921,7 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
         CrashTrace.e("act", "onPause") // 0.0.487
         floating.stop() // S11
         val dlKeep = BgKeep.onPause(this, tabs.active?.web) // 0.0.366: a running download keeps the page + a service (wake lock) alive
-        if (!dlKeep && !(MediaPrefs.bg(this) && MediaPrefs.audible(this))) tabs.active?.web?.onPause() // 0.0.296: Media > Background play: a playing page is not paused
+        if (!dlKeep && !(MediaPrefs.bg(this) && MediaPrefs.playing(this))) tabs.active?.web?.onPause() // 0.0.296: Media > Background play: a playing page is not paused
         MediaPrefs.onPause(this)
         // 0.0.342: Android 12 and older: blank Recents picture of private tabs only while the app is away (screenshots stay allowed in the app)
         if (android.os.Build.VERSION.SDK_INT < 33 && privHide && !privSecure) try { window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE) } catch (e: Exception) { }
