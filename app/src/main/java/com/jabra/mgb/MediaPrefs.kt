@@ -48,22 +48,27 @@ object MediaPrefs {
 
     /** Activity.onPause: sound is playing and the pref is ON = small foreground service (notification) so Android does not freeze the page. */
     fun onPause(a: Activity) {
-        if (!bg(a) || a.isFinishing || a.isChangingConfigurations || !audible(a)) return
+        val au = audible(a)
+        CrashTrace.e("media", "onPause bg=" + bg(a) + " audible=" + au + " finishing=" + a.isFinishing + " cfgChange=" + a.isChangingConfigurations) // 0.0.488
+        if (!bg(a) || a.isFinishing || a.isChangingConfigurations || !au) return
         away = true
         stopPending?.let { stopH.removeCallbacks(it) }; stopPending = null // 0.0.317: a late stop from a quick Home / back must not kill this start
-        try { ContextCompat.startForegroundService(a, Intent(a, WebAudioService::class.java)) } catch (_: Exception) { }
+        try { ContextCompat.startForegroundService(a, Intent(a, WebAudioService::class.java)); CrashTrace.e("media", "background play service requested") }
+        catch (e: Exception) { CrashTrace.e("media", "background play service FAILED to start: " + e.javaClass.simpleName + " " + e.message) }
     }
 
     /** 0.0.302: Activity.onStop. Android hides the WebView window here and the page stops; keep it running and tell the page it is "away". */
     fun onStop(a: Activity, web: android.webkit.WebView?) {
+        CrashTrace.e("media", "onStop away=$away audibleNow=" + audible(a)) // 0.0.488
         if (!away || web == null) return
         try { web.onResume(); web.resumeTimers() } catch (_: Exception) { }
         try { web.evaluateJavascript("window.__mgbYm&&(window.__mgbYm.away=1);window.__mgbYmKeep&&window.__mgbYmKeep();", null) } catch (_: Exception) { }
     }
 
     fun onResume(a: Activity, web: android.webkit.WebView? = null) {
+        CrashTrace.e("media", "onResume (was away=$away)") // 0.0.488
         away = false
-        try { web?.evaluateJavascript("window.__mgbYm&&(window.__mgbYm.away=0);", null) } catch (_: Exception) { }
+        try { web?.evaluateJavascript("window.__mgbAway=0;window.__mgbHold0&&window.__mgbHold0();window.__mgbYm&&(window.__mgbYm.away=0);", null) } catch (_: Exception) { }
         // 0.0.317: stop a moment later, so a stop can never overtake startForegroundService() (ForegroundServiceDidNotStartInTimeException)
         val app = a.applicationContext
         stopPending?.let { stopH.removeCallbacks(it) }

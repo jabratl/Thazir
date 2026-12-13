@@ -24,7 +24,7 @@ class WebAudioService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             quiet = if (MediaPrefs.audible(this@WebAudioService)) 0 else quiet + 1
-            if (quiet >= 2) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } else h.postDelayed(this, 6000)
+            if (quiet >= 2) { CrashTrace.e("media", "service: silent twice -> stops"); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } else h.postDelayed(this, 6000)
         }
     }
 
@@ -49,8 +49,10 @@ class WebAudioService : Service() {
             ServiceCompat.startForeground(this, NOTE_ID, n, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
             fg = true
         } catch (e: Exception) {
-            try { startForeground(NOTE_ID, n); fg = true } catch (_: Exception) { }
+            CrashTrace.e("media", "service: startForeground(mediaPlayback) failed: " + e.javaClass.simpleName + " " + e.message) // 0.0.488
+            try { startForeground(NOTE_ID, n); fg = true } catch (e2: Exception) { CrashTrace.e("media", "service: plain startForeground failed too: " + e2.javaClass.simpleName + " " + e2.message) }
         }
+        CrashTrace.e("media", "service: foreground=$fg") // 0.0.488
         return fg
     }
 
@@ -67,7 +69,7 @@ class WebAudioService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() { h.removeCallbacks(tick); try { if (wl?.isHeld == true) wl?.release() } catch (_: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { CrashTrace.e("media", "service: destroyed"); h.removeCallbacks(tick); try { if (wl?.isHeld == true) wl?.release() } catch (_: Exception) { }; super.onDestroy() }
 
     companion object { private const val CH = "mgb_webaudio"; private const val NOTE_ID = 7003; private const val ACT_STOP = "com.jabra.mgb.WEBAUDIO_STOP" }
 }

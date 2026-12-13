@@ -922,7 +922,7 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
         MediaPrefs.onPause(this)
         // 0.0.342: Android 12 and older: blank Recents picture of private tabs only while the app is away (screenshots stay allowed in the app)
         if (android.os.Build.VERSION.SDK_INT < 33 && privHide && !privSecure) try { window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE) } catch (e: Exception) { }
-        if (MediaPrefs.away) tabs.active?.web?.let { w -> w.post { try { w.onResume(); w.resumeTimers() } catch (_: Exception) { } } } // 0.0.302
+        if (MediaPrefs.away) tabs.active?.web?.let { w -> w.post { try { w.onResume(); w.resumeTimers(); w.evaluateJavascript("window.__mgbAway=1;window.__mgbYm&&(window.__mgbYm.away=1);", null) } catch (_: Exception) { } } } // 0.0.302 (0.0.488: the page is told at onPause, before it is hidden)
         if (!siteWin) tabs.saveSession() // 0.0.247 (A7): a site window never overwrites the saved tabs
         super.onPause()
     }
@@ -935,7 +935,7 @@ class MainActivity : AppCompatActivity(), TabManager.Listener {
             override fun onReceive(c: android.content.Context?, i: Intent?) {
                 if (!MediaPrefs.get(this@MainActivity, MediaPrefs.NOISY)) return
                 MediaPrefs.away = false // background play must not start the page again
-                val js = "try{window.__mgbYm&&(window.__mgbYm.away=0);document.querySelectorAll('video,audio').forEach(function(v){try{v.pause()}catch(e){}})}catch(e){}"
+                val js = "try{window.__mgbAway=0;window.__mgbHold0&&window.__mgbHold0();window.__mgbYm&&(window.__mgbYm.away=0);document.querySelectorAll('video,audio').forEach(function(v){try{v.pause()}catch(e){}})}catch(e){}"
                 for (t in tabs.allTabs()) { if (!t.suspended) try { t.web.evaluateJavascript(js, null) } catch (_: Exception) { } }
             }
         }

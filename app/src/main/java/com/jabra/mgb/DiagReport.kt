@@ -256,6 +256,7 @@ object DiagReport {
         secs.add(safe(Section("sites", "Browser", "Errors by site", INFO, listOf("not readable"))) { DiagMore.bySite(now) }) // 0.0.402
         secs.add(safe(Section("guard", "Browser", "Crash guard", INFO, listOf("not readable"))) { CrashGuard.section() }) // 0.0.470
         secs.add(safe(Section("crashhist", "Device", "Crash history", INFO, listOf("not readable"))) { CrashHistory.section(ctx) }) // 0.0.471
+        secs.add(safe(Section("bgplay", "Browser", "Background play log", INFO, listOf("not readable"))) { CrashTrace.mediaSection(ctx) }) // 0.0.488
         secs.add(safe(Section("crashpat", "Device", "Crash pattern", INFO, listOf("not readable"))) { CrashTrace.patternSection(ctx) }) // 0.0.487
         secs.add(safe(Section("crashtrace", "Device", "Trace before last crash", INFO, listOf("not readable"))) { CrashTrace.traceSection(ctx) }) // 0.0.487
 

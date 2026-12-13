@@ -313,6 +313,19 @@ object CrashTrace {
         return DiagReport.Section("crashpat", "Device", "Crash pattern", if (fgN >= 2) DiagReport.WARN else DiagReport.INFO, L.map { Diag.mask(it.take(240)) })
     }
 
+    /** 0.0.488: Background play events (MediaPrefs / WebAudioService) of this run and the earlier runs: did the app see sound, did the service start, did it stop. */
+    fun mediaSection(ctx: Context): DiagReport.Section {
+        val all = ArrayList<String>()
+        for (s in sessions(ctx).reversed()) all.addAll(s.lines.filter { tagOf(it) == "media" })
+        try { file?.let { f -> all.addAll(f.readLines().filter { !it.startsWith("#") && tagOf(it) == "media" }) } } catch (_: Throwable) { }
+        if (all.isEmpty()) return DiagReport.Section("bgplay", "Browser", "Background play log", DiagReport.INFO,
+            listOf("No event yet. Play a video, press Home or turn the screen off, wait 20 s, come back and send a new report."))
+        val L = ArrayList<String>()
+        L.add("Last " + 40.coerceAtMost(all.size) + " events, oldest first (onPause audible=false = Android said no sound at that moment, so no service starts):")
+        for (l in all.takeLast(40)) L.add("  " + Diag.mask(l.take(210)))
+        return DiagReport.Section("bgplay", "Browser", "Background play log", DiagReport.INFO, L)
+    }
+
     fun traceSection(ctx: Context): DiagReport.Section {
         val ss = sessions(ctx)
         val pick = ss.firstOrNull { fgEnd(it.lines) == true } ?: ss.firstOrNull()
