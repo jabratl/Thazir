@@ -322,6 +322,7 @@ object DiagReport {
         x.runningJobs = jobs.count { it.optString("state") == "run" }
         x.notifDenied = safe(false) { Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, "android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED }
         x.bgRestricted = safe(false) { Build.VERSION.SDK_INT >= 28 && am?.isBackgroundRestricted == true }
+        safe(Unit) { val w = CrashHistory.week(ctx); x.crashes7d = w.total; x.webViewCrashes7d = w.webView; x.crashHost = w.topHost } // 0.0.490
         val findings = safe(emptyList<DiagRules.Finding>()) { DiagRules.diagnose(x) }
         val top = findings.firstOrNull()
         val v: Pair<String, String> = if (top == null) OK to "No problem found by the rules." else top.level to (top.what + " " + top.todo)

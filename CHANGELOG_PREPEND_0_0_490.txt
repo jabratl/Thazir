@@ -1,0 +1,8 @@
+0.0.490 (Report center: repeated crashes are now in the verdict; small log fixes)
+- Base = 0.0.489. Changed: CrashHistory.kt, DiagRules.kt, DiagReport.kt, CrashGuard.kt, MediaPrefs.kt, TabManager.kt, app/build.gradle.kts.
+- Verdict: 3 or more crashes in 7 days is a problem (before: "No problem found by the rules" with 17 crashes).
+- Crash guard text no longer says "no early scripts" (riskyGuard is a no-op since 0.0.488).
+- Background play log: onStop no longer shows pageSaysPlaying=true from an old page report.
+- CrashTrace: a long press is logged (type only). The newest trace lost window focus 0.8 s after a touch, with no record of what opened.
+- The Facebook native WebView crash is NOT fixed (no symbols, cause not proven).
+- NOT tested: Gradle build (CI), device. Rollback: restore these files from 0.0.489.

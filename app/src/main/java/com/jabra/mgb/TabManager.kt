@@ -1036,6 +1036,7 @@ class TabManager(
         val r = w.hitTestResult
         val type = r.type
         val extra = r.extra
+        CrashTrace.e("ui", "long press t" + tab.id + " type=" + type) // 0.0.490: log only, never an address
         when (type) {
             WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
                 val h = android.os.Handler(android.os.Looper.getMainLooper(), android.os.Handler.Callback { m ->

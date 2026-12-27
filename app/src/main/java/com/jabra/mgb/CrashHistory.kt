@@ -41,6 +41,17 @@ object CrashHistory {
         } catch (_: Throwable) { }
     }
 
+    /** 0.0.490: the last 7 days for the report verdict: all crashes, the native ones inside WebView, the most frequent site ("" = unknown). */
+    class Week(val total: Int, val webView: Int, val topHost: String)
+
+    fun week(ctx: Context): Week = try {
+        val now = System.currentTimeMillis()
+        val rows = read(File(ctx.applicationContext.filesDir, FILE)).filter { now - it.optLong("t") <= 7 * DAY }
+        val host = rows.map { it.optString("h", "") }.filter { it.isNotEmpty() }
+            .groupingBy { it }.eachCount().entries.maxByOrNull { it.value }?.key ?: ""
+        Week(rows.size, rows.count { it.optString("l").contains("webviewchromium") }, host)
+    } catch (_: Throwable) { Week(0, 0, "") }
+
     /** Report center section "Crash history" (worker thread is fine). */
     fun section(ctx: Context): DiagReport.Section {
         try {

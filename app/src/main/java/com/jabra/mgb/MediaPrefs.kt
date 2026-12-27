@@ -149,7 +149,7 @@ object MediaPrefs {
 
     /** 0.0.302: Activity.onStop. Android hides the WebView window here and the page stops; keep it running and tell the page it is "away". */
     fun onStop(a: Activity, web: android.webkit.WebView?) {
-        CrashTrace.e("media", "onStop away=$away androidSound=" + audible(a) + " pageSaysPlaying=$pagePlaying") // 0.0.488
+        CrashTrace.e("media", "onStop away=$away androidSound=" + audible(a) + " pageSaysPlaying=" + (pagePlaying && android.os.SystemClock.elapsedRealtime() - pageAt < 15_000L)) // 0.0.488 (0.0.490: an old report does not count)
         if (!away || web == null) return
         try { web.onResume(); web.resumeTimers() } catch (_: Exception) { }
         try { keepRenderer(web) } catch (_: Throwable) { } // 0.0.489

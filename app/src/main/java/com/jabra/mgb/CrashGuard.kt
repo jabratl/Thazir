@@ -175,7 +175,7 @@ object CrashGuard {
             if (c.isNotEmpty()) lines.add("App state then: $c")
         }
         val b = bad
-        lines.add("Risky sites (pop-ups refused, no early scripts; forgotten after 30 days): " +
+        lines.add("Risky sites (pop-ups refused, fewer page scripts; forgotten after 30 days): " +
             (if (b.isEmpty()) "none" else b.entries.joinToString(", ") { it.key + " (" + maxOf(0L, (now - it.value) / 86_400_000L) + " d)" }))
         try { // render process crashes of the last 24 h, per site
             val per = LinkedHashMap<String, Int>()

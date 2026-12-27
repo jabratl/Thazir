@@ -29,6 +29,9 @@ object DiagRules {
         var extGaps: List<String> = emptyList() // 0.0.429 (S4): most called chrome.* calls that Thazir does not support ("Name: api (n)"), empty = none
         var cssCompatOff = false // 0.0.435 (S10): ext_css switch is Off
         var tabCrashed = false
+        var crashes7d = 0               // 0.0.490: app crashes of the last 7 days (CrashHistory)
+        var webViewCrashes7d = 0        // 0.0.490: of those, native crashes inside libwebviewchromium
+        var crashHost = ""              // 0.0.490: the most frequent site of those crashes
         var pageIsWeb = false
         var pageLoading = false
         var pageErrors: List<String> = emptyList()   // msgs of tag "page" in the last 10 min ("load error -2 ..." / "http 403")
@@ -79,6 +82,13 @@ object DiagRules {
         val B = DiagReport.BAD
         val W = DiagReport.WARN
         val I = DiagReport.INFO
+
+        // 0.0.490: repeated app crashes (before: the verdict said "No problem found" with many crashes in the list)
+        if (x.crashes7d >= 3) out.add(f("app-crashes", B, "Thazir crashed ${x.crashes7d} times in the last 7 days" +
+            (if (x.webViewCrashes7d > 0) ", ${x.webViewCrashes7d} of them inside Android System WebView" else "") +
+            (if (x.crashHost.isNotEmpty()) " (most often on ${x.crashHost})" else "") + ".",
+            if (x.webViewCrashes7d > 0) "Update Android System WebView, or try another WebView version (Developer options > WebView implementation). Send this report to the Thazir owner."
+            else "Send this report to the Thazir owner (see Crash history)."))
 
         // 1-3 network
         if (!x.hasNetwork) out.add(f("net-none", B, "The phone has no network.", "Turn on Wi-Fi or mobile data, then try again.", "wifi", "Open Wi-Fi settings"))
